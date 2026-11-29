@@ -1,110 +1,33 @@
 import { AlertCircle, RefreshCw, Wind } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AdvisorChat } from './components/AdvisorChat';
 import { CitySelector } from './components/CitySelector';
 import { ForecastChart } from './components/ForecastChart';
 import { HouseholdProfilePanel } from './components/HouseholdProfilePanel';
 import { RecommendationsTabs } from './components/RecommendationsTabs';
 import { TelemetryBanner } from './components/TelemetryBanner';
-import { FEATURED_INDIAN_CITIES, SAMPLE_HOUSEHOLD_PRESETS } from './domain/presets';
-import {
-  buildDailyRoutine,
-  buildIndoorHacks,
-  calculateImpactMetrics,
-  findOptimalVentilationWindow,
-} from './domain/recommendationEngine';
-import { fetchLiveAirQuality } from './services/airQualityApi';
-import type { AirQualityReport, CityLocation, HouseholdProfile } from './types/airQuality';
+import { useAirQualityAssistant } from './hooks/useAirQualityAssistant';
 
+/**
+ * Root application shell connecting live air telemetry, household profile, and AI guidance.
+ */
 export function App() {
-  const [selectedCity, setSelectedCity] = useState<CityLocation>(
-    FEATURED_INDIAN_CITIES[0],
-  );
-  const [profile, setProfile] = useState<HouseholdProfile>(
-    SAMPLE_HOUSEHOLD_PRESETS[0].profile,
-  );
-  const [report, setReport] = useState<AirQualityReport | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [completedHackIds, setCompletedHackIds] = useState<string[]>([
-    'ventilation-timing',
-    'hepa-placement',
-    'stop-indoor-smoke',
-  ]);
-
-  const loadCityTelemetry = useCallback(
-    async (city: CityLocation, bypassCache = false) => {
-      setIsLoading(true);
-      setErrorMsg(null);
-      try {
-        const live = await fetchLiveAirQuality(city, bypassCache);
-        setReport(live);
-      } catch (err) {
-        setErrorMsg(
-          err instanceof Error
-            ? `Unable to fetch live air quality data: ${err.message}`
-            : 'Unable to fetch live air quality data. Please retry.',
-        );
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    void loadCityTelemetry(selectedCity);
-  }, [selectedCity, loadCityTelemetry]);
-
-  const ventilationWindow = useMemo(
-    () => (report ? findOptimalVentilationWindow(report) : null),
-    [report],
-  );
-
-  const routines = useMemo(
-    () =>
-      report && ventilationWindow
-        ? buildDailyRoutine(report, profile, ventilationWindow)
-        : [],
-    [report, profile, ventilationWindow],
-  );
-
-  const indoorHacks = useMemo(
-    () =>
-      report && ventilationWindow
-        ? buildIndoorHacks(report, profile, ventilationWindow)
-        : [],
-    [report, profile, ventilationWindow],
-  );
-
-  const impact = useMemo(
-    () =>
-      report
-        ? calculateImpactMetrics(report, profile, completedHackIds, indoorHacks)
-        : null,
-    [report, profile, completedHackIds, indoorHacks],
-  );
-
-  function handleApplySamplePreset(presetId: string) {
-    const preset = SAMPLE_HOUSEHOLD_PRESETS.find((p) => p.profile.id === presetId);
-    if (!preset) return;
-    setProfile(preset.profile);
-    const matchedCity = FEATURED_INDIAN_CITIES.find((c) => c.id === preset.cityId);
-    if (matchedCity) {
-      setSelectedCity(matchedCity);
-    }
-    setCompletedHackIds([
-      'ventilation-timing',
-      preset.profile.hasHepaPurifier ? 'hepa-placement' : 'diy-corsi-rosenthal',
-      ...(preset.profile.usesIncenseOrCoils ? ['stop-indoor-smoke'] : ['kitchen-exhaust']),
-    ]);
-  }
-
-  function handleToggleHack(hackId: string) {
-    setCompletedHackIds((prev) =>
-      prev.includes(hackId) ? prev.filter((id) => id !== hackId) : [...prev, hackId],
-    );
-  }
+  const {
+    selectedCity,
+    setSelectedCity,
+    profile,
+    setProfile,
+    applySamplePreset,
+    report,
+    isLoading,
+    errorMsg,
+    loadCityTelemetry,
+    completedHackIds,
+    toggleHack,
+    ventilationWindow,
+    routines,
+    indoorHacks,
+    impact,
+  } = useAirQualityAssistant();
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
@@ -191,7 +114,7 @@ export function App() {
                 <HouseholdProfilePanel
                   profile={profile}
                   onChangeProfile={setProfile}
-                  onApplySamplePreset={handleApplySamplePreset}
+                  onApplySamplePreset={applySamplePreset}
                 />
               </div>
 
@@ -205,7 +128,7 @@ export function App() {
                   routines={routines}
                   indoorHacks={indoorHacks}
                   completedHackIds={completedHackIds}
-                  onToggleHack={handleToggleHack}
+                  onToggleHack={toggleHack}
                   impact={impact}
                 />
 
@@ -229,4 +152,3 @@ export function App() {
 }
 
 export default App;
-

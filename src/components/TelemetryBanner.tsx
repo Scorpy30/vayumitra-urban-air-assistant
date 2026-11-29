@@ -2,12 +2,13 @@ import {
   AlertTriangle,
   Clock,
   Droplets,
+  Info,
   RefreshCw,
   ShieldAlert,
   Thermometer,
   Wind,
 } from 'lucide-react';
-import { getAqiVisualMeta } from '../domain/cpcbAqi';
+import { getAqiVisualMeta, getGrapStageAdvisory } from '../domain/cpcbAqi';
 import type { AirQualityReport } from '../types/airQuality';
 
 interface TelemetryBannerProps {
@@ -16,12 +17,16 @@ interface TelemetryBannerProps {
   onRefresh: () => void;
 }
 
+/**
+ * Displays live Indian CPCB NAQI, meteorological inversion alerts, GRAP guidance, and pollutants.
+ */
 export function TelemetryBanner({
   report,
   isRefreshing,
   onRefresh,
 }: TelemetryBannerProps) {
   const meta = getAqiVisualMeta(report.category);
+  const grapAdvisory = getGrapStageAdvisory(report.indianAqi);
 
   const pollutantCards = [
     { label: 'PM2.5', value: `${report.pollutants.pm2_5.toFixed(1)}`, unit: 'µg/m³' },
@@ -114,6 +119,18 @@ export function TelemetryBanner({
             <strong>Winter Smog Inversion Alert:</strong> Low wind ({report.weather.windSpeedKmh} km/h)
             and cool temperatures ({report.weather.temperatureC}°C) are trapping fine particulates close to
             street level. Expect sharp evening &amp; early-morning PM2.5 spikes.
+          </div>
+        </div>
+      )}
+
+      {grapAdvisory && (
+        <div
+          role="note"
+          className="mt-2.5 flex items-start gap-2.5 rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2.5 text-xs text-orange-950"
+        >
+          <Info className="mt-0.5 h-4 w-4 shrink-0 text-orange-700" aria-hidden="true" />
+          <div>
+            <strong>CPCB Action Advisory:</strong> {grapAdvisory}
           </div>
         </div>
       )}

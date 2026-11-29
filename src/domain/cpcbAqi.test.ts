@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeIndianAqi,
   detectWinterInversion,
+  getGrapStageAdvisory,
   getIndianAqiCategory,
 } from './cpcbAqi';
 
@@ -56,6 +57,14 @@ describe('CPCB Indian NAQI calculation', () => {
         140,
       ),
     ).toBe(false);
+  });
+
+  it('returns CPCB GRAP stage advisories only when AQI exceeds 200', () => {
+    expect(getGrapStageAdvisory(160)).toBeNull();
+    expect(getGrapStageAdvisory(240)).toContain('GRAP Stage I');
+    expect(getGrapStageAdvisory(330)).toContain('GRAP Stage II');
+    expect(getGrapStageAdvisory(420)).toContain('GRAP Stage III');
+    expect(getGrapStageAdvisory(470)).toContain('GRAP Stage IV');
   });
 });
 

@@ -5,27 +5,8 @@ import type {
   ImpactMetrics,
   VentilationWindow,
 } from '../types/airQuality';
+import { callGeminiGenerateContent } from './geminiClient';
 import { generateLocalExpertReply } from './localAdvisorEngine';
-
-const GeminiResponseSchema = z.object({
-  candidates: z
-    .array(
-      z.object({
-        content: z
-          .object({
-            parts: z
-              .array(
-                z.object({
-                  text: z.string().optional(),
-                }),
-              )
-              .optional(),
-          })
-          .optional(),
-      }),
-    )
-    .optional(),
-});
 
 const ServerAdvisorSchema = z.object({
   reply: z.string(),
@@ -47,6 +28,9 @@ export interface AdvisorResult {
   fallbackNotice?: string;
 }
 
+/**
+ * Strips ASCII control characters, collapses extra whitespace, and caps length to 500 chars.
+ */
 export function sanitizeUserQuestion(raw: string): string {
   const withoutControls = Array.from(raw)
     .map((ch) => {
@@ -60,7 +44,9 @@ export function sanitizeUserQuestion(raw: string): string {
 /**
  * Builds a strictly grounded context payload so Gemini only reasons over real fetched telemetry.
  */
-export function buildGroundedSystemPrompt(input: Omit<AdvisorInput, 'question' | 'sessionApiKey'>): string {
+export function buildGroundedSystemPrompt(
+  input: Omit<AdvisorInput, 'question' | 'sessionApiKey'>,
+): string {
   const { report, profile, ventilationWindow, impact } = input;
   return [
     'You are VayuMitra, an empathetic, evidence-based Urban Air Quality & Winter Smog Assistant for Indian families.',
@@ -107,58 +93,6 @@ async function tryServerProxy(
   }
 }
 
-async function tryDirectGeminiWithUserKey(
-  question: string,
-  systemPrompt: string,
-  apiKey: string,
-): Promise<AdvisorResult | null> {
-  const trimmedKey = apiKey.trim();
-  if (!trimmedKey) return null;
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const endpoint =
-      'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
-    const res = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': trimmedKey,
-      },
-      signal: controller.signal,
-      body: JSON.stringify({
-        system_instruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: question }] }],
-        generationConfig: {
-          temperature: 0.35,
-          maxOutputTokens: 450,
-        },
-      }),
-    });
-
-    if (!res.ok) {
-      return null;
-    }
-
-    const json: unknown = await res.json();
-    const parsed = GeminiResponseSchema.safeParse(json);
-    const text = parsed.success
-      ? parsed.data.candidates?.[0]?.content?.parts
-          ?.map((p) => p.text ?? '')
-          .join('')
-          .trim()
-      : '';
-
-    if (!text) return null;
-    return { reply: text, engine: 'gemini' };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 /**
  * Generates an AI advisor answer using Gemini (server proxy or user session key),
  * falling back seamlessly to the Local Expert Engine if no token is available or expired.
@@ -172,12 +106,14 @@ export async function askAirAdvisor(input: AdvisorInput): Promise<AdvisorResult>
   const systemPrompt = buildGroundedSystemPrompt(input);
 
   if (input.sessionApiKey?.trim()) {
-    const direct = await tryDirectGeminiWithUserKey(
-      question,
+    const directReply = await callGeminiGenerateContent({
+      apiKey: input.sessionApiKey,
       systemPrompt,
-      input.sessionApiKey,
-    );
-    if (direct) return direct;
+      question,
+    });
+    if (directReply) {
+      return { reply: directReply, engine: 'gemini' };
+    }
 
     return {
       reply: generateLocalExpertReply(question, input),

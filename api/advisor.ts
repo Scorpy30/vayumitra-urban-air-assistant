@@ -1,4 +1,8 @@
 import { z } from 'zod';
+import {
+  callGeminiGenerateContent,
+  DEFAULT_GEMINI_MODEL,
+} from '../src/services/geminiClient';
 
 const RequestSchema = z.object({
   question: z.string().trim().min(1).max(500),
@@ -45,58 +49,23 @@ export default async function handler(
   }
 
   const apiKey = process.env.GEMINI_API_KEY?.trim();
-  const model = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL?.trim() || DEFAULT_GEMINI_MODEL;
   if (!apiKey) {
     res.status(200).json({ reply: '', engine: 'local-expert' });
     return;
   }
 
-  try {
-    const upstream = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-        model,
-      )}:generateContent`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey,
-        },
-        body: JSON.stringify({
-          system_instruction: { parts: [{ text: parsed.data.systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: parsed.data.question }] }],
-          generationConfig: {
-            temperature: 0.35,
-            maxOutputTokens: 450,
-          },
-        }),
-      },
-    );
+  const reply = await callGeminiGenerateContent({
+    apiKey,
+    model,
+    systemPrompt: parsed.data.systemPrompt,
+    question: parsed.data.question,
+  });
 
-    if (!upstream.ok) {
-      res.status(200).json({ reply: '', engine: 'local-expert' });
-      return;
-    }
-
-    const data = (await upstream.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-    const reply =
-      data.candidates?.[0]?.content?.parts
-        ?.map((part) => part.text ?? '')
-        .join('')
-        .trim() ?? '';
-
-    if (!reply) {
-      res.status(200).json({ reply: '', engine: 'local-expert' });
-      return;
-    }
-
-    res.status(200).json({ reply, engine: 'gemini' });
-  } catch {
+  if (!reply) {
     res.status(200).json({ reply: '', engine: 'local-expert' });
+    return;
   }
-}
 
+  res.status(200).json({ reply, engine: 'gemini' });
+}

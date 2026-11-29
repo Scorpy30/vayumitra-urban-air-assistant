@@ -48,6 +48,7 @@ function buildReportForCity(cityIdx: number, pm25: number): AirQualityReport {
 describe('App integration', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    localStorage.clear();
   });
 
   it('renders live telemetry, switches recommendation tabs, and answers advisor questions', async () => {

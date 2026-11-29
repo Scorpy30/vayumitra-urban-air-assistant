@@ -3,6 +3,11 @@ import type {
   PollutantSnapshot,
   WeatherSnapshot,
 } from '../types/airQuality';
+import {
+  INVERSION_MAX_TEMP_C,
+  INVERSION_MAX_WIND_KMH,
+  INVERSION_MIN_PM25,
+} from './constants';
 
 interface Breakpoint {
   cLow: number;
@@ -188,6 +193,29 @@ export function getAqiVisualMeta(category: IndianAqiCategory): AqiVisualMeta {
  * Detects winter smog inversion conditions where calm winds and cool/humid air trap pollutants.
  */
 export function detectWinterInversion(weather: WeatherSnapshot, pm25: number): boolean {
-  return weather.windSpeedKmh <= 8 && pm25 >= 60 && weather.temperatureC <= 26;
+  return (
+    weather.windSpeedKmh <= INVERSION_MAX_WIND_KMH &&
+    pm25 >= INVERSION_MIN_PM25 &&
+    weather.temperatureC <= INVERSION_MAX_TEMP_C
+  );
+}
+
+/**
+ * Returns India CPCB Graded Response Action Plan (GRAP) stage guidance when AQI exceeds 200.
+ */
+export function getGrapStageAdvisory(indianAqi: number): string | null {
+  if (indianAqi > 450) {
+    return 'GRAP Stage IV (Severe+): Avoid all outdoor exertion; schools often shift hybrid/online and diesel commercial entry is restricted.';
+  }
+  if (indianAqi > 400) {
+    return 'GRAP Stage III (Severe): Halt outdoor sports/play; prioritize N95 masks, Metro transit, and sealed indoor HEPA filtration.';
+  }
+  if (indianAqi > 300) {
+    return 'GRAP Stage II (Very Poor): Avoid morning/evening walks for seniors & children; avoid coal/wood burning and use public transit.';
+  }
+  if (indianAqi > 200) {
+    return 'GRAP Stage I (Poor): Curb private car trips, suppress road dust with wet mopping, and protect sensitive family members.';
+  }
+  return null;
 }
 

@@ -1,4 +1,4 @@
-import { Bot, KeyRound, Loader2, Send, Sparkles, User } from 'lucide-react';
+import { KeyRound, Loader2, Send, Sparkles } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { askAirAdvisor } from '../services/advisorApi';
 import type {
@@ -8,6 +8,8 @@ import type {
   ImpactMetrics,
   VentilationWindow,
 } from '../types/airQuality';
+import { ChatMessageBubble } from './ChatMessageBubble';
+import { SessionKeyConfig } from './SessionKeyConfig';
 
 interface AdvisorChatProps {
   report: AirQualityReport;
@@ -25,6 +27,17 @@ const QUICK_PROMPTS = [
 
 const SESSION_KEY_STORAGE = 'vayumitra_session_gemini_key';
 
+function readInitialSessionKey(): string {
+  try {
+    return sessionStorage.getItem(SESSION_KEY_STORAGE) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Interactive GenAI Urban Air Quality Advisor grounded on live city telemetry & profile.
+ */
 export function AdvisorChat({
   report,
   profile,
@@ -43,13 +56,7 @@ export function AdvisorChat({
   const [input, setInput] = useState('');
   const [isSending, setIsSending] = useState(false);
   const [showKeyConfig, setShowKeyConfig] = useState(false);
-  const [sessionApiKey, setSessionApiKey] = useState(() => {
-    try {
-      return sessionStorage.getItem(SESSION_KEY_STORAGE) ?? '';
-    } catch {
-      return '';
-    }
-  });
+  const [sessionApiKey, setSessionApiKey] = useState(readInitialSessionKey);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
   useEffect(() => {
@@ -116,9 +123,7 @@ export function AdvisorChat({
       };
       setMessages((prev) => [...prev, botMsg]);
     } catch (err) {
-      setStatusNote(
-        err instanceof Error ? err.message : 'Could not process question.',
-      );
+      setStatusNote(err instanceof Error ? err.message : 'Could not process question.');
     } finally {
       setIsSending(false);
     }
@@ -161,35 +166,10 @@ export function AdvisorChat({
       </div>
 
       {showKeyConfig && (
-        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs">
-          <label htmlFor="session-gemini-key" className="font-semibold text-slate-800">
-            Optional Google Gemini API Key (stored only in this browser tab session)
-          </label>
-          <div className="mt-1.5 flex gap-2">
-            <input
-              id="session-gemini-key"
-              type="password"
-              autoComplete="off"
-              value={sessionApiKey}
-              onChange={(e) => saveSessionKey(e.target.value)}
-              placeholder="Paste AIza... key or leave empty to use Smart Local Engine"
-              className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-900"
-            />
-            {sessionApiKey && (
-              <button
-                type="button"
-                onClick={() => saveSessionKey('')}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-              >
-                Clear
-              </button>
-            )}
-          </div>
-          <p className="mt-1 text-[11px] text-slate-500">
-            Never persisted to disk or URLs. Without a key, VayuMitra automatically uses its
-            telemetry-grounded Smart Local Engine.
-          </p>
-        </div>
+        <SessionKeyConfig
+          sessionApiKey={sessionApiKey}
+          onChangeKey={saveSessionKey}
+        />
       )}
 
       <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Suggested questions">
@@ -211,39 +191,7 @@ export function AdvisorChat({
         className="mt-3 max-h-80 space-y-2.5 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3"
       >
         {messages.map((msg) => (
-          <div
-            key={msg.id}
-            className={`flex gap-2.5 ${
-              msg.role === 'user' ? 'justify-end' : 'justify-start'
-            }`}
-          >
-            {msg.role === 'assistant' && (
-              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-teal-700 text-white">
-                <Bot className="h-4 w-4" aria-hidden="true" />
-              </div>
-            )}
-
-            <div
-              className={`max-w-[85%] rounded-2xl px-3.5 py-2.5 text-xs leading-relaxed whitespace-pre-line ${
-                msg.role === 'user'
-                  ? 'bg-teal-700 text-white'
-                  : 'border border-slate-200 bg-white text-slate-800'
-              }`}
-            >
-              {msg.content}
-              {msg.role === 'assistant' && msg.engine && (
-                <div className="mt-1.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
-                  Engine: {msg.engine === 'gemini' ? 'Google Gemini AI' : 'Grounded Smart Local Engine'}
-                </div>
-              )}
-            </div>
-
-            {msg.role === 'user' && (
-              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-slate-700 text-white">
-                <User className="h-4 w-4" aria-hidden="true" />
-              </div>
-            )}
-          </div>
+          <ChatMessageBubble key={msg.id} message={msg} />
         ))}
 
         {isSending && (
@@ -266,6 +214,7 @@ export function AdvisorChat({
         </label>
         <input
           id="advisor-question-input"
+          name="advisorQuestion"
           type="text"
           maxLength={500}
           value={input}
@@ -285,4 +234,3 @@ export function AdvisorChat({
     </section>
   );
 }
-

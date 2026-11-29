@@ -1,6 +1,7 @@
 import { MapPin, Navigation, Search, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { FEATURED_INDIAN_CITIES } from '../domain/presets';
+import { useDebouncedValue } from '../hooks/useDebouncedValue';
 import { searchIndianCities } from '../services/airQualityApi';
 import type { CityLocation } from '../types/airQuality';
 
@@ -10,12 +11,16 @@ interface CitySelectorProps {
   isLoading: boolean;
 }
 
+/**
+ * Accessible Indian city search with debounced geocoding, geolocation, and quick city chips.
+ */
 export function CitySelector({
   selectedCity,
   onSelectCity,
   isLoading,
 }: CitySelectorProps) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebouncedValue(query, 300);
   const [results, setResults] = useState<CityLocation[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -23,28 +28,34 @@ export function CitySelector({
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const trimmed = query.trim();
+    const trimmed = debouncedQuery.trim();
     if (trimmed.length < 2) {
       setResults([]);
       setIsDropdownOpen(false);
       return;
     }
 
-    const handle = setTimeout(async () => {
-      setIsSearching(true);
-      try {
-        const found = await searchIndianCities(trimmed);
-        setResults(found);
-        setIsDropdownOpen(true);
-      } catch {
-        setResults([]);
-      } finally {
-        setIsSearching(false);
-      }
-    }, 300);
+    let cancelled = false;
+    setIsSearching(true);
 
-    return () => clearTimeout(handle);
-  }, [query]);
+    searchIndianCities(trimmed)
+      .then((found) => {
+        if (!cancelled) {
+          setResults(found);
+          setIsDropdownOpen(true);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setResults([]);
+      })
+      .finally(() => {
+        if (!cancelled) setIsSearching(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [debouncedQuery]);
 
   useEffect(() => {
     function handleOutsideClick(event: MouseEvent) {

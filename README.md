@@ -67,16 +67,26 @@ To make evaluation effortless, VayuMitra includes four ready-to-load sample Indi
 │   └── advisor.ts                  # Optional server-side Gemini proxy (Zod-validated)
 ├── src/
 │   ├── domain/
-│   │   ├── cpcbAqi.ts              # Official CPCB NAQI breakpoints & inversion detector
+│   │   ├── constants.ts            # Named CPCB, inhalation, and emission benchmarks
+│   │   ├── cpcbAqi.ts              # Official CPCB NAQI breakpoints, GRAP stages & inversion detector
 │   │   ├── presets.ts              # Indian cities & 4 sample household presets
-│   │   └── recommendationEngine.ts # Ventilation window, routines, indoor hacks, impact math
+│   │   ├── ventilationPlanner.ts   # 24h daytime clean-air window selector
+│   │   ├── routinePlanner.ts       # Morning / Afternoon / Evening personalized routine engine
+│   │   ├── indoorHacksPlanner.ts   # Prioritized indoor filtration & source-control planner
+│   │   ├── impactCalculator.ts     # Transparent PM2.5 exposure & CO2/NOx/INR savings math
+│   │   └── recommendationEngine.ts # Clean barrel re-export
+│   ├── hooks/
+│   │   ├── useAirQualityAssistant.ts # State orchestration, live fetching & derived calculations
+│   │   └── useDebouncedValue.ts      # Reusable debounce hook for geocoding search
 │   ├── services/
 │   │   ├── airQualityApi.ts        # Open-Meteo live AQI, weather, geocoding + TTL cache
+│   │   ├── geminiClient.ts         # Shared timeout-safe Gemini REST + Zod parser
 │   │   ├── advisorApi.ts           # Grounded Gemini + fallback orchestrator
-│   │   └── localAdvisorEngine.ts   # Grounded zero-downtime Smart Local Engine
-│   ├── components/                 # Accessible UI components (CitySelector, TelemetryBanner, etc.)
+│   │   ├── localAdvisorEngine.ts   # Intent-routed zero-downtime Smart Local Engine
+│   │   └── profileStorage.ts       # Zod-validated localStorage persistence
+│   ├── components/                 # Accessible UI components + ErrorBoundary & tab panels
 │   ├── types/airQuality.ts         # Shared strict TypeScript domain types
-│   └── App.tsx                     # Main application shell
+│   └── App.tsx                     # Lean responsive layout shell
 ├── vercel.json                     # Security & CSP headers
 └── .env.example                    # Optional server env template
 ```
