@@ -63,9 +63,16 @@ To make evaluation effortless, VayuMitra includes four ready-to-load sample Indi
 - **Testing:** Vitest + React Testing Library + jsdom
 
 ```text
+├── .github/workflows/ci.yml        # Automated CI quality gate (typecheck, lint, test, build)
 ├── api/
 │   └── advisor.ts                  # Optional server-side Gemini proxy (Zod-validated)
 ├── src/
+│   ├── state/
+│   │   ├── telemetrySlice.ts       # Pure reducer slice for city, live report & fetch state
+│   │   ├── householdSlice.ts       # Pure reducer slice for household profile & checked hacks
+│   │   └── airQualityStore.ts      # Combined slice store & derived planner selector
+│   ├── context/
+│   │   └── AirQualityContext.tsx   # React Context provider with stale-request cancellation
 │   ├── domain/
 │   │   ├── constants.ts            # Named CPCB, inhalation, and emission benchmarks
 │   │   ├── cpcbAqi.ts              # Official CPCB NAQI breakpoints, GRAP stages & inversion detector
@@ -76,17 +83,21 @@ To make evaluation effortless, VayuMitra includes four ready-to-load sample Indi
 │   │   ├── impactCalculator.ts     # Transparent PM2.5 exposure & CO2/NOx/INR savings math
 │   │   └── recommendationEngine.ts # Clean barrel re-export
 │   ├── hooks/
-│   │   ├── useAirQualityAssistant.ts # State orchestration, live fetching & derived calculations
-│   │   └── useDebouncedValue.ts      # Reusable debounce hook for geocoding search
+│   │   ├── useAdvisorChat.ts       # Chat state, dynamic greeting & session key management
+│   │   ├── useCitySearch.ts        # Debounced city search, dropdown & geolocation hook
+│   │   └── useDebouncedValue.ts    # Reusable debounce hook
 │   ├── services/
-│   │   ├── airQualityApi.ts        # Open-Meteo live AQI, weather, geocoding + TTL cache
+│   │   ├── airQualityApi.ts        # Open-Meteo live AQI, weather & geocoding client
 │   │   ├── geminiClient.ts         # Shared timeout-safe Gemini REST + Zod parser
 │   │   ├── advisorApi.ts           # Grounded Gemini + fallback orchestrator
 │   │   ├── localAdvisorEngine.ts   # Intent-routed zero-downtime Smart Local Engine
 │   │   └── profileStorage.ts       # Zod-validated localStorage persistence
-│   ├── components/                 # Accessible UI components + ErrorBoundary & tab panels
+│   ├── utils/
+│   │   └── ttlCache.ts             # Generic in-memory TTL cache
+│   ├── components/                 # Modular accessible UI components, ErrorBoundary & tab panels
 │   ├── types/airQuality.ts         # Shared strict TypeScript domain types
 │   └── App.tsx                     # Lean responsive layout shell
+├── .prettierrc                     # Consistent formatting rules
 ├── vercel.json                     # Security & CSP headers
 └── .env.example                    # Optional server env template
 ```

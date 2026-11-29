@@ -5,12 +5,9 @@ import { ForecastChart } from './components/ForecastChart';
 import { HouseholdProfilePanel } from './components/HouseholdProfilePanel';
 import { RecommendationsTabs } from './components/RecommendationsTabs';
 import { TelemetryBanner } from './components/TelemetryBanner';
-import { useAirQualityAssistant } from './hooks/useAirQualityAssistant';
+import { AirQualityProvider, useAirQualityContext } from './context/AirQualityContext';
 
-/**
- * Root application shell connecting live air telemetry, household profile, and AI guidance.
- */
-export function App() {
+function AssistantWorkspace() {
   const {
     selectedCity,
     setSelectedCity,
@@ -20,15 +17,107 @@ export function App() {
     report,
     isLoading,
     errorMsg,
-    loadCityTelemetry,
+    refreshTelemetry,
     completedHackIds,
     toggleHack,
     ventilationWindow,
     routines,
     indoorHacks,
     impact,
-  } = useAirQualityAssistant();
+  } = useAirQualityContext();
 
+  return (
+    <main id="main-content" className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
+      <CitySelector
+        selectedCity={selectedCity}
+        onSelectCity={setSelectedCity}
+        isLoading={isLoading}
+      />
+
+      {errorMsg && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-950"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
+            <span>{errorMsg}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => void refreshTelemetry()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
+          >
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+            Retry Live Fetch
+          </button>
+        </div>
+      )}
+
+      {isLoading && !report && (
+        <div
+          aria-busy="true"
+          className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+        >
+          <div className="h-6 w-1/3 animate-pulse rounded-lg bg-slate-200" />
+          <div className="h-14 w-1/2 animate-pulse rounded-lg bg-slate-200" />
+          <div className="grid grid-cols-3 gap-3">
+            <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
+            <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
+            <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
+          </div>
+        </div>
+      )}
+
+      {report && ventilationWindow && impact && (
+        <>
+          <TelemetryBanner
+            report={report}
+            isRefreshing={isLoading}
+            onRefresh={() => void refreshTelemetry()}
+          />
+
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+            <div className="lg:col-span-4">
+              <HouseholdProfilePanel
+                profile={profile}
+                onChangeProfile={setProfile}
+                onApplySamplePreset={applySamplePreset}
+              />
+            </div>
+
+            <div className="space-y-5 lg:col-span-8">
+              <ForecastChart
+                hourly={report.hourlyForecast}
+                ventilationWindow={ventilationWindow}
+              />
+
+              <RecommendationsTabs
+                routines={routines}
+                indoorHacks={indoorHacks}
+                completedHackIds={completedHackIds}
+                onToggleHack={toggleHack}
+                impact={impact}
+              />
+
+              <AdvisorChat
+                report={report}
+                profile={profile}
+                ventilationWindow={ventilationWindow}
+                impact={impact}
+              />
+            </div>
+          </div>
+        </>
+      )}
+    </main>
+  );
+}
+
+/**
+ * Root application shell providing accessible landmarks and the AirQualityProvider state store.
+ */
+export function App() {
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <a
@@ -59,90 +148,9 @@ export function App() {
         </div>
       </header>
 
-      <main id="main-content" className="mx-auto max-w-7xl space-y-5 px-4 py-5 sm:px-6">
-        <CitySelector
-          selectedCity={selectedCity}
-          onSelectCity={setSelectedCity}
-          isLoading={isLoading}
-        />
-
-        {errorMsg && (
-          <div
-            role="alert"
-            className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-300 bg-rose-50 p-4 text-sm text-rose-950"
-          >
-            <div className="flex items-center gap-2">
-              <AlertCircle className="h-5 w-5 shrink-0 text-rose-700" aria-hidden="true" />
-              <span>{errorMsg}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => void loadCityTelemetry(selectedCity, true)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-700 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-rose-800"
-            >
-              <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-              Retry Live Fetch
-            </button>
-          </div>
-        )}
-
-        {isLoading && !report && (
-          <div
-            aria-busy="true"
-            className="grid gap-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-          >
-            <div className="h-6 w-1/3 animate-pulse rounded-lg bg-slate-200" />
-            <div className="h-14 w-1/2 animate-pulse rounded-lg bg-slate-200" />
-            <div className="grid grid-cols-3 gap-3">
-              <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
-              <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
-              <div className="h-16 animate-pulse rounded-xl bg-slate-100" />
-            </div>
-          </div>
-        )}
-
-        {report && ventilationWindow && impact && (
-          <>
-            <TelemetryBanner
-              report={report}
-              isRefreshing={isLoading}
-              onRefresh={() => void loadCityTelemetry(selectedCity, true)}
-            />
-
-            <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-              <div className="lg:col-span-4">
-                <HouseholdProfilePanel
-                  profile={profile}
-                  onChangeProfile={setProfile}
-                  onApplySamplePreset={applySamplePreset}
-                />
-              </div>
-
-              <div className="space-y-5 lg:col-span-8">
-                <ForecastChart
-                  hourly={report.hourlyForecast}
-                  ventilationWindow={ventilationWindow}
-                />
-
-                <RecommendationsTabs
-                  routines={routines}
-                  indoorHacks={indoorHacks}
-                  completedHackIds={completedHackIds}
-                  onToggleHack={toggleHack}
-                  impact={impact}
-                />
-
-                <AdvisorChat
-                  report={report}
-                  profile={profile}
-                  ventilationWindow={ventilationWindow}
-                  impact={impact}
-                />
-              </div>
-            </div>
-          </>
-        )}
-      </main>
+      <AirQualityProvider>
+        <AssistantWorkspace />
+      </AirQualityProvider>
 
       <footer className="mt-8 border-t border-slate-200 bg-white py-4 text-center text-xs text-slate-500">
         VayuMitra • Built for PromptWars Virtual Challenge 6 • Live air quality via Open-Meteo CAMS • CPCB NAQI methodology

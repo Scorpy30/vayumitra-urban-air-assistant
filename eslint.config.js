@@ -12,6 +12,8 @@ export default tseslint.config(
         'error',
         { prefer: 'type-imports', fixStyle: 'inline-type-imports' },
       ],
+      complexity: ['error', 14],
+      'max-depth': ['error', 3],
       eqeqeq: ['error', 'always'],
       'no-console': ['error', { allow: ['warn', 'error'] }],
       'prefer-const': 'error',

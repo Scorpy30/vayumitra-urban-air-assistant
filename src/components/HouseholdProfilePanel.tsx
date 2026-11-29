@@ -1,4 +1,4 @@
-import { Users, Sparkles } from 'lucide-react';
+import { Sparkles, Users } from 'lucide-react';
 import { SAMPLE_HOUSEHOLD_PRESETS } from '../domain/presets';
 import type { CommuteMode, CookingFuel, HouseholdProfile } from '../types/airQuality';
 
@@ -24,15 +24,43 @@ const COOKING_OPTIONS: Array<{ value: CookingFuel; label: string }> = [
   { value: 'induction', label: 'Induction / Electric' },
 ];
 
+const MEMBER_FIELDS: Array<{
+  key: 'adults' | 'childrenUnder12' | 'seniorsOver60';
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+}> = [
+  { key: 'adults', id: 'profile-adults', label: 'Adults', min: 1, max: 10 },
+  { key: 'childrenUnder12', id: 'profile-kids', label: 'Kids (<12)', min: 0, max: 8 },
+  { key: 'seniorsOver60', id: 'profile-seniors', label: 'Seniors (60+)', min: 0, max: 8 },
+];
+
+const HOUSEHOLD_TOGGLES: Array<{
+  key:
+    | 'hasRespiratorySensitivity'
+    | 'hasHepaPurifier'
+    | 'hasKitchenChimney'
+    | 'usesIncenseOrCoils'
+    | 'hasIndoorPlants';
+  label: string;
+}> = [
+  { key: 'hasRespiratorySensitivity', label: 'Asthma / respiratory sensitivity in family' },
+  { key: 'hasHepaPurifier', label: 'Own a True HEPA air purifier' },
+  { key: 'hasKitchenChimney', label: 'Kitchen has chimney / exhaust fan' },
+  { key: 'usesIncenseOrCoils', label: 'Daily agarbatti, dhoop, or mosquito coils' },
+  { key: 'hasIndoorPlants', label: 'Keep indoor air plants (Areca / Snake)' },
+];
+
+/**
+ * Parameterized sidebar allowing users to pick 1-click Indian household presets or customize fields.
+ */
 export function HouseholdProfilePanel({
   profile,
   onChangeProfile,
   onApplySamplePreset,
 }: HouseholdProfilePanelProps) {
-  function updateField<K extends keyof HouseholdProfile>(
-    key: K,
-    value: HouseholdProfile[K],
-  ) {
+  function updateField<K extends keyof HouseholdProfile>(key: K, value: HouseholdProfile[K]) {
     onChangeProfile({ ...profile, [key]: value, id: 'custom' });
   }
 
@@ -43,9 +71,7 @@ export function HouseholdProfilePanel({
     >
       <div className="flex items-center gap-2">
         <Users className="h-5 w-5 text-teal-700" aria-hidden="true" />
-        <h2 className="text-base font-bold text-slate-900">
-          Household &amp; Lifestyle Profile
-        </h2>
+        <h2 className="text-base font-bold text-slate-900">Household &amp; Lifestyle Profile</h2>
       </div>
       <p className="mt-1 text-xs text-slate-600">
         Recommendations adapt to who lives with you, how you commute, and your home setup.
@@ -83,57 +109,28 @@ export function HouseholdProfilePanel({
 
       <div className="space-y-3 text-xs">
         <div className="grid grid-cols-3 gap-2">
-          <label htmlFor="profile-adults" className="block">
-            <span className="font-medium text-slate-700">Adults</span>
-            <input
-              id="profile-adults"
-              name="adults"
-              type="number"
-              min={1}
-              max={10}
-              value={profile.adults}
-              onChange={(e) =>
-                updateField('adults', Math.max(1, Math.min(10, Number(e.target.value) || 1)))
-              }
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-900"
-            />
-          </label>
-          <label htmlFor="profile-kids" className="block">
-            <span className="font-medium text-slate-700">Kids (&lt;12)</span>
-            <input
-              id="profile-kids"
-              name="childrenUnder12"
-              type="number"
-              min={0}
-              max={8}
-              value={profile.childrenUnder12}
-              onChange={(e) =>
-                updateField(
-                  'childrenUnder12',
-                  Math.max(0, Math.min(8, Number(e.target.value) || 0)),
-                )
-              }
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-900"
-            />
-          </label>
-          <label htmlFor="profile-seniors" className="block">
-            <span className="font-medium text-slate-700">Seniors (60+)</span>
-            <input
-              id="profile-seniors"
-              name="seniorsOver60"
-              type="number"
-              min={0}
-              max={8}
-              value={profile.seniorsOver60}
-              onChange={(e) =>
-                updateField(
-                  'seniorsOver60',
-                  Math.max(0, Math.min(8, Number(e.target.value) || 0)),
-                )
-              }
-              className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-900"
-            />
-          </label>
+          {MEMBER_FIELDS.map((field) => (
+            <label key={field.key} htmlFor={field.id} className="block">
+              <span className="font-medium text-slate-700">{field.label}</span>
+              <input
+                id={field.id}
+                name={field.key}
+                type="number"
+                min={field.min}
+                max={field.max}
+                value={profile[field.key]}
+                onChange={(e) => {
+                  const parsed = Number(e.target.value);
+                  const clamped = Math.max(
+                    field.min,
+                    Math.min(field.max, Number.isFinite(parsed) ? parsed : field.min),
+                  );
+                  updateField(field.key, clamped);
+                }}
+                className="mt-1 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm text-slate-900"
+              />
+            </label>
+          ))}
         </div>
 
         <label htmlFor="profile-commute-mode" className="block">
@@ -189,28 +186,7 @@ export function HouseholdProfilePanel({
         </label>
 
         <div className="space-y-2 pt-1">
-          {[
-            {
-              key: 'hasRespiratorySensitivity' as const,
-              label: 'Asthma / respiratory sensitivity in family',
-            },
-            {
-              key: 'hasHepaPurifier' as const,
-              label: 'Own a True HEPA air purifier',
-            },
-            {
-              key: 'hasKitchenChimney' as const,
-              label: 'Kitchen has chimney / exhaust fan',
-            },
-            {
-              key: 'usesIncenseOrCoils' as const,
-              label: 'Daily agarbatti, dhoop, or mosquito coils',
-            },
-            {
-              key: 'hasIndoorPlants' as const,
-              label: 'Keep indoor air plants (Areca / Snake)',
-            },
-          ].map((toggle) => (
+          {HOUSEHOLD_TOGGLES.map((toggle) => (
             <label
               key={toggle.key}
               htmlFor={`profile-${toggle.key}`}
@@ -232,4 +208,3 @@ export function HouseholdProfilePanel({
     </aside>
   );
 }
-

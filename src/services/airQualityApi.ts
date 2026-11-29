@@ -7,6 +7,7 @@ import type {
   PollutantSnapshot,
   WeatherSnapshot,
 } from '../types/airQuality';
+import { TtlCache } from '../utils/ttlCache';
 
 const GeocodingResultSchema = z.object({
   id: z.number(),
@@ -54,15 +55,15 @@ const WeatherResponseSchema = z.object({
   }),
 });
 
-interface CacheEntry<T> {
-  value: T;
-  expiresAt: number;
-}
+type ParsedAirQuality = z.infer<typeof AirQualityResponseSchema>;
+type ParsedWeather = z.infer<typeof WeatherResponseSchema>;
 
 const REPORT_CACHE_TTL_MS = 10 * 60 * 1000;
 const GEO_CACHE_TTL_MS = 5 * 60 * 1000;
-const reportCache = new Map<string, CacheEntry<AirQualityReport>>();
-const geoCache = new Map<string, CacheEntry<CityLocation[]>>();
+const UPSTREAM_TIMEOUT_MS = 9000;
+
+const reportCache = new TtlCache<AirQualityReport>(REPORT_CACHE_TTL_MS);
+const geoCache = new TtlCache<CityLocation[]>(GEO_CACHE_TTL_MS);
 
 function nvl(value: number | null | undefined, fallback = 0): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
@@ -73,7 +74,10 @@ function formatHourLabel(timeIso: string): string {
   return match ? match[1] : timeIso;
 }
 
-async function fetchJsonWithTimeout(url: string, timeoutMs = 9000): Promise<unknown> {
+async function fetchJsonWithTimeout(
+  url: string,
+  timeoutMs = UPSTREAM_TIMEOUT_MS,
+): Promise<unknown> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -87,6 +91,66 @@ async function fetchJsonWithTimeout(url: string, timeoutMs = 9000): Promise<unkn
   }
 }
 
+function mapPollutants(current: ParsedAirQuality['current']): PollutantSnapshot {
+  return {
+    pm2_5: nvl(current.pm2_5),
+    pm10: nvl(current.pm10),
+    no2: nvl(current.nitrogen_dioxide),
+    so2: nvl(current.sulphur_dioxide),
+    co: nvl(current.carbon_monoxide),
+    o3: nvl(current.ozone),
+    dust: nvl(current.dust),
+    usAqi: Math.round(nvl(current.us_aqi)),
+    europeanAqi: Math.round(nvl(current.european_aqi)),
+  };
+}
+
+function mapWeather(parsed: ParsedWeather | null): WeatherSnapshot {
+  const current = parsed?.current;
+  return {
+    temperatureC: Math.round(nvl(current?.temperature_2m, 18)),
+    humidityPct: Math.round(nvl(current?.relative_humidity_2m, 68)),
+    windSpeedKmh: Math.round(nvl(current?.wind_speed_10m, 6) * 10) / 10,
+    apparentTempC: Math.round(nvl(current?.apparent_temperature, 18)),
+  };
+}
+
+function buildHourlyForecast(
+  aqData: ParsedAirQuality,
+  pollutants: PollutantSnapshot,
+): HourlyAirPoint[] {
+  const currentHourPrefix = aqData.current.time.slice(0, 13);
+  const startIdx = Math.max(
+    0,
+    aqData.hourly.time.findIndex((t) => t.startsWith(currentHourPrefix)),
+  );
+  const endIdx = Math.min(aqData.hourly.time.length, startIdx + 24);
+  const points: HourlyAirPoint[] = [];
+
+  for (let i = startIdx; i < endIdx; i++) {
+    const pm25 = nvl(aqData.hourly.pm2_5[i], pollutants.pm2_5);
+    const pm10 = nvl(aqData.hourly.pm10[i], pollutants.pm10);
+    const { indianAqi } = computeIndianAqi({
+      pm2_5: pm25,
+      pm10,
+      no2: pollutants.no2,
+      so2: pollutants.so2,
+      co: pollutants.co,
+      o3: pollutants.o3,
+    });
+    points.push({
+      timeIso: aqData.hourly.time[i],
+      hourLabel: formatHourLabel(aqData.hourly.time[i]),
+      pm2_5: Math.round(pm25 * 10) / 10,
+      pm10: Math.round(pm10 * 10) / 10,
+      usAqi: Math.round(nvl(aqData.hourly.us_aqi[i], pollutants.usAqi)),
+      indianAqi,
+    });
+  }
+
+  return points;
+}
+
 /**
  * Searches Indian cities/towns using Open-Meteo Geocoding API with caching.
  */
@@ -96,9 +160,7 @@ export async function searchIndianCities(rawQuery: string): Promise<CityLocation
 
   const cacheKey = query.toLowerCase();
   const cached = geoCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.value;
-  }
+  if (cached) return cached;
 
   const url = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
     query,
@@ -120,11 +182,7 @@ export async function searchIndianCities(rawQuery: string): Promise<CityLocation
     timezone: item.timezone ?? 'Asia/Kolkata',
   }));
 
-  geoCache.set(cacheKey, {
-    value: mapped,
-    expiresAt: Date.now() + GEO_CACHE_TTL_MS,
-  });
-
+  geoCache.set(cacheKey, mapped);
   return mapped;
 }
 
@@ -138,9 +196,7 @@ export async function fetchLiveAirQuality(
   const cacheKey = `${location.latitude.toFixed(3)},${location.longitude.toFixed(3)}`;
   if (!bypassCache) {
     const cached = reportCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
-      return { ...cached.value, location };
-    }
+    if (cached) return { ...cached, location };
   }
 
   const aqUrl = `https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${location.latitude}&longitude=${location.longitude}&current=us_aqi,european_aqi,pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone,dust&hourly=pm2_5,pm10,us_aqi&forecast_days=2&timezone=auto`;
@@ -154,55 +210,9 @@ export async function fetchLiveAirQuality(
   const aqData = AirQualityResponseSchema.parse(aqRaw);
   const weatherParsed = weatherRaw ? WeatherResponseSchema.safeParse(weatherRaw) : null;
 
-  const pollutants: PollutantSnapshot = {
-    pm2_5: nvl(aqData.current.pm2_5),
-    pm10: nvl(aqData.current.pm10),
-    no2: nvl(aqData.current.nitrogen_dioxide),
-    so2: nvl(aqData.current.sulphur_dioxide),
-    co: nvl(aqData.current.carbon_monoxide),
-    o3: nvl(aqData.current.ozone),
-    dust: nvl(aqData.current.dust),
-    usAqi: Math.round(nvl(aqData.current.us_aqi)),
-    europeanAqi: Math.round(nvl(aqData.current.european_aqi)),
-  };
-
-  const weather: WeatherSnapshot = {
-    temperatureC: Math.round(nvl(weatherParsed?.success ? weatherParsed.data.current.temperature_2m : 18)),
-    humidityPct: Math.round(nvl(weatherParsed?.success ? weatherParsed.data.current.relative_humidity_2m : 68)),
-    windSpeedKmh: Math.round(nvl(weatherParsed?.success ? weatherParsed.data.current.wind_speed_10m : 6) * 10) / 10,
-    apparentTempC: Math.round(nvl(weatherParsed?.success ? weatherParsed.data.current.apparent_temperature : 18)),
-  };
-
+  const pollutants = mapPollutants(aqData.current);
+  const weather = mapWeather(weatherParsed?.success ? weatherParsed.data : null);
   const { indianAqi, category, prominentPollutant } = computeIndianAqi(pollutants);
-
-  // Align hourly forecast starting from the current local hour
-  const currentHourPrefix = aqData.current.time.slice(0, 13);
-  const startIdx = Math.max(
-    0,
-    aqData.hourly.time.findIndex((t) => t.startsWith(currentHourPrefix)),
-  );
-
-  const hourlyForecast: HourlyAirPoint[] = [];
-  for (let i = startIdx; i < Math.min(aqData.hourly.time.length, startIdx + 24); i++) {
-    const pm25 = nvl(aqData.hourly.pm2_5[i], pollutants.pm2_5);
-    const pm10 = nvl(aqData.hourly.pm10[i], pollutants.pm10);
-    const { indianAqi: hrIndianAqi } = computeIndianAqi({
-      pm2_5: pm25,
-      pm10,
-      no2: pollutants.no2,
-      so2: pollutants.so2,
-      co: pollutants.co,
-      o3: pollutants.o3,
-    });
-    hourlyForecast.push({
-      timeIso: aqData.hourly.time[i],
-      hourLabel: formatHourLabel(aqData.hourly.time[i]),
-      pm2_5: Math.round(pm25 * 10) / 10,
-      pm10: Math.round(pm10 * 10) / 10,
-      usAqi: Math.round(nvl(aqData.hourly.us_aqi[i], pollutants.usAqi)),
-      indianAqi: hrIndianAqi,
-    });
-  }
 
   const report: AirQualityReport = {
     location,
@@ -214,19 +224,17 @@ export async function fetchLiveAirQuality(
     prominentPollutant,
     weather,
     isInversionLikely: detectWinterInversion(weather, pollutants.pm2_5),
-    hourlyForecast,
+    hourlyForecast: buildHourlyForecast(aqData, pollutants),
   };
 
-  reportCache.set(cacheKey, {
-    value: report,
-    expiresAt: Date.now() + REPORT_CACHE_TTL_MS,
-  });
-
+  reportCache.set(cacheKey, report);
   return report;
 }
 
+/**
+ * Clears cached geocoding and live air quality reports (useful for testing/resets).
+ */
 export function clearAirQualityCaches(): void {
   reportCache.clear();
   geoCache.clear();
 }
-

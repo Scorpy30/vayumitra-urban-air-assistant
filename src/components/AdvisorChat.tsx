@@ -1,8 +1,7 @@
 import { KeyRound, Loader2, Send, Sparkles } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
-import { askAirAdvisor } from '../services/advisorApi';
+import { useState, type FormEvent } from 'react';
+import { useAdvisorChat } from '../hooks/useAdvisorChat';
 import type {
-  AdvisorMessage,
   AirQualityReport,
   HouseholdProfile,
   ImpactMetrics,
@@ -25,109 +24,21 @@ const QUICK_PROMPTS = [
   'Best low-emission commute plan today?',
 ];
 
-const SESSION_KEY_STORAGE = 'vayumitra_session_gemini_key';
-
-function readInitialSessionKey(): string {
-  try {
-    return sessionStorage.getItem(SESSION_KEY_STORAGE) ?? '';
-  } catch {
-    return '';
-  }
-}
-
 /**
  * Interactive GenAI Urban Air Quality Advisor grounded on live city telemetry & profile.
  */
-export function AdvisorChat({
-  report,
-  profile,
-  ventilationWindow,
-  impact,
-}: AdvisorChatProps) {
-  const [messages, setMessages] = useState<AdvisorMessage[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      engine: 'local-expert',
-      timestampIso: new Date().toISOString(),
-      content: `Namaste! I am grounded on live ${report.location.name} air telemetry (Indian AQI ${report.indianAqi} • ${report.category}). Ask me anything about outdoor timing, indoor air hacks, or low-emission commutes for your household.`,
-    },
-  ]);
-  const [input, setInput] = useState('');
-  const [isSending, setIsSending] = useState(false);
+export function AdvisorChat(props: AdvisorChatProps) {
   const [showKeyConfig, setShowKeyConfig] = useState(false);
-  const [sessionApiKey, setSessionApiKey] = useState(readInitialSessionKey);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
-
-  useEffect(() => {
-    setMessages((prev) =>
-      prev.map((msg) =>
-        msg.id === 'welcome'
-          ? {
-              ...msg,
-              content: `Namaste! I am grounded on live ${report.location.name} air telemetry (Indian AQI ${report.indianAqi} • ${report.category}). Ask me anything about outdoor timing, indoor air hacks, or low-emission commutes for your household.`,
-            }
-          : msg,
-      ),
-    );
-  }, [report.location.name, report.indianAqi, report.category]);
-
-  function saveSessionKey(value: string) {
-    setSessionApiKey(value);
-    try {
-      if (value.trim()) {
-        sessionStorage.setItem(SESSION_KEY_STORAGE, value.trim());
-      } else {
-        sessionStorage.removeItem(SESSION_KEY_STORAGE);
-      }
-    } catch {
-      // Ignore storage errors in restricted contexts
-    }
-  }
-
-  async function submitQuestion(text: string) {
-    const trimmed = text.trim();
-    if (!trimmed || isSending) return;
-
-    const userMsg: AdvisorMessage = {
-      id: `u-${Date.now()}`,
-      role: 'user',
-      content: trimmed,
-      timestampIso: new Date().toISOString(),
-    };
-    setMessages((prev) => [...prev, userMsg]);
-    setInput('');
-    setIsSending(true);
-    setStatusNote(null);
-
-    try {
-      const result = await askAirAdvisor({
-        question: trimmed,
-        report,
-        profile,
-        ventilationWindow,
-        impact,
-        sessionApiKey,
-      });
-
-      if (result.fallbackNotice) {
-        setStatusNote(result.fallbackNotice);
-      }
-
-      const botMsg: AdvisorMessage = {
-        id: `a-${Date.now()}`,
-        role: 'assistant',
-        content: result.reply,
-        engine: result.engine,
-        timestampIso: new Date().toISOString(),
-      };
-      setMessages((prev) => [...prev, botMsg]);
-    } catch (err) {
-      setStatusNote(err instanceof Error ? err.message : 'Could not process question.');
-    } finally {
-      setIsSending(false);
-    }
-  }
+  const {
+    messages,
+    input,
+    setInput,
+    isSending,
+    sessionApiKey,
+    saveSessionKey,
+    statusNote,
+    submitQuestion,
+  } = useAdvisorChat(props);
 
   function handleFormSubmit(e: FormEvent) {
     e.preventDefault();
@@ -145,11 +56,9 @@ export function AdvisorChat({
             <Sparkles className="h-4 w-4" aria-hidden="true" />
           </div>
           <div>
-            <h2 className="text-base font-bold text-slate-900">
-              VayuMitra GenAI Advisor
-            </h2>
+            <h2 className="text-base font-bold text-slate-900">VayuMitra GenAI Advisor</h2>
             <p className="text-xs text-slate-600">
-              Grounded on live {report.location.name} AQI + your {profile.label} profile
+              Grounded on live {props.report.location.name} AQI + your {props.profile.label} profile
             </p>
           </div>
         </div>
@@ -166,10 +75,7 @@ export function AdvisorChat({
       </div>
 
       {showKeyConfig && (
-        <SessionKeyConfig
-          sessionApiKey={sessionApiKey}
-          onChangeKey={saveSessionKey}
-        />
+        <SessionKeyConfig sessionApiKey={sessionApiKey} onChangeKey={saveSessionKey} />
       )}
 
       <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Suggested questions">

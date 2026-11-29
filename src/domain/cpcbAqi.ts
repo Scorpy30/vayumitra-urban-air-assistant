@@ -16,14 +16,13 @@ interface Breakpoint {
   iHigh: number;
 }
 
+type ProminentPollutant = 'PM2.5' | 'PM10' | 'NO2' | 'SO2' | 'CO' | 'O3';
+
 /**
  * Official India CPCB National Air Quality Index (NAQI) breakpoints.
  * Units: PM2.5, PM10, NO2, SO2, O3 in µg/m³; CO in mg/m³.
  */
-const CPCB_BREAKPOINTS: Record<
-  'PM2.5' | 'PM10' | 'NO2' | 'SO2' | 'CO' | 'O3',
-  Breakpoint[]
-> = {
+const CPCB_BREAKPOINTS: Record<ProminentPollutant, Breakpoint[]> = {
   'PM2.5': [
     { cLow: 0, cHigh: 30, iLow: 0, iHigh: 50 },
     { cLow: 31, cHigh: 60, iLow: 51, iHigh: 100 },
@@ -74,15 +73,96 @@ const CPCB_BREAKPOINTS: Record<
   ],
 };
 
+const AQI_CATEGORY_THRESHOLDS: Array<{ maxAqi: number; category: IndianAqiCategory }> = [
+  { maxAqi: 50, category: 'Good' },
+  { maxAqi: 100, category: 'Satisfactory' },
+  { maxAqi: 200, category: 'Moderate' },
+  { maxAqi: 300, category: 'Poor' },
+  { maxAqi: 400, category: 'Very Poor' },
+];
+
+export interface AqiVisualMeta {
+  badgeClasses: string;
+  barColor: string;
+  healthSummary: string;
+  maskRequired: boolean;
+}
+
+const AQI_VISUAL_META: Record<IndianAqiCategory, AqiVisualMeta> = {
+  Good: {
+    badgeClasses: 'bg-emerald-100 text-emerald-900 border-emerald-300',
+    barColor: '#10b981',
+    healthSummary: 'Minimal impact. Ideal for outdoor activities and natural ventilation.',
+    maskRequired: false,
+  },
+  Satisfactory: {
+    badgeClasses: 'bg-lime-100 text-lime-900 border-lime-300',
+    barColor: '#84cc16',
+    healthSummary: 'Minor breathing discomfort possible for very sensitive individuals.',
+    maskRequired: false,
+  },
+  Moderate: {
+    badgeClasses: 'bg-amber-100 text-amber-900 border-amber-300',
+    barColor: '#f59e0b',
+    healthSummary:
+      'Breathing discomfort for people with asthma, heart disease, children & seniors.',
+    maskRequired: false,
+  },
+  Poor: {
+    badgeClasses: 'bg-orange-100 text-orange-950 border-orange-300',
+    barColor: '#f97316',
+    healthSummary:
+      'Breathing discomfort to most people on prolonged exposure. Limit outdoor exertion.',
+    maskRequired: true,
+  },
+  'Very Poor': {
+    badgeClasses: 'bg-rose-100 text-rose-950 border-rose-300',
+    barColor: '#e11d48',
+    healthSummary:
+      'Respiratory illness risk on prolonged exposure. N95 mask & indoor filtration advised.',
+    maskRequired: true,
+  },
+  Severe: {
+    badgeClasses: 'bg-purple-100 text-purple-950 border-purple-400',
+    barColor: '#7e22ce',
+    healthSummary:
+      'Affects healthy people and seriously impacts vulnerable groups. Stay indoors.',
+    maskRequired: true,
+  },
+};
+
+const GRAP_STAGE_RULES: Array<{ minAqi: number; advisory: string }> = [
+  {
+    minAqi: 450,
+    advisory:
+      'GRAP Stage IV (Severe+): Avoid all outdoor exertion; schools often shift hybrid/online and diesel commercial entry is restricted.',
+  },
+  {
+    minAqi: 400,
+    advisory:
+      'GRAP Stage III (Severe): Halt outdoor sports/play; prioritize N95 masks, Metro transit, and sealed indoor HEPA filtration.',
+  },
+  {
+    minAqi: 300,
+    advisory:
+      'GRAP Stage II (Very Poor): Avoid morning/evening walks for seniors & children; avoid coal/wood burning and use public transit.',
+  },
+  {
+    minAqi: 200,
+    advisory:
+      'GRAP Stage I (Poor): Curb private car trips, suppress road dust with wet mopping, and protect sensitive family members.',
+  },
+];
+
 /**
  * Linearly interpolates a single pollutant's sub-index using CPCB breakpoints.
  */
-export function computeSubIndex(
-  concentration: number,
-  table: Breakpoint[],
-): number {
+export function computeSubIndex(concentration: number, table: Breakpoint[]): number {
   const safeVal = Math.max(0, Number.isFinite(concentration) ? concentration : 0);
-  const rounded = table === CPCB_BREAKPOINTS.CO ? Math.round(safeVal * 10) / 10 : Math.round(safeVal);
+  const rounded =
+    table === CPCB_BREAKPOINTS.CO
+      ? Math.round(safeVal * 10) / 10
+      : Math.round(safeVal);
 
   for (const bp of table) {
     if (rounded <= bp.cHigh) {
@@ -97,19 +177,15 @@ export function computeSubIndex(
 /**
  * Computes Indian NAQI and identifies the prominent pollutant from live snapshot.
  */
-export function computeIndianAqi(pollutants: Pick<
-  PollutantSnapshot,
-  'pm2_5' | 'pm10' | 'no2' | 'so2' | 'co' | 'o3'
->): {
+export function computeIndianAqi(
+  pollutants: Pick<PollutantSnapshot, 'pm2_5' | 'pm10' | 'no2' | 'so2' | 'co' | 'o3'>,
+): {
   indianAqi: number;
   category: IndianAqiCategory;
-  prominentPollutant: 'PM2.5' | 'PM10' | 'NO2' | 'SO2' | 'CO' | 'O3';
+  prominentPollutant: ProminentPollutant;
 } {
-  const coMg = pollutants.co / 1000; // Open-Meteo returns CO in µg/m³; CPCB uses mg/m³.
-  const subIndices: Array<{
-    name: 'PM2.5' | 'PM10' | 'NO2' | 'SO2' | 'CO' | 'O3';
-    value: number;
-  }> = [
+  const coMg = pollutants.co / 1000;
+  const subIndices: Array<{ name: ProminentPollutant; value: number }> = [
     { name: 'PM2.5', value: computeSubIndex(pollutants.pm2_5, CPCB_BREAKPOINTS['PM2.5']) },
     { name: 'PM10', value: computeSubIndex(pollutants.pm10, CPCB_BREAKPOINTS.PM10) },
     { name: 'NO2', value: computeSubIndex(pollutants.no2, CPCB_BREAKPOINTS.NO2) },
@@ -118,7 +194,10 @@ export function computeIndianAqi(pollutants: Pick<
     { name: 'O3', value: computeSubIndex(pollutants.o3, CPCB_BREAKPOINTS.O3) },
   ];
 
-  const top = subIndices.reduce((best, item) => (item.value > best.value ? item : best), subIndices[0]);
+  const top = subIndices.reduce(
+    (best, item) => (item.value > best.value ? item : best),
+    subIndices[0],
+  );
   return {
     indianAqi: top.value,
     category: getIndianAqiCategory(top.value),
@@ -126,67 +205,19 @@ export function computeIndianAqi(pollutants: Pick<
   };
 }
 
+/**
+ * Maps an Indian NAQI integer to its official CPCB category.
+ */
 export function getIndianAqiCategory(aqi: number): IndianAqiCategory {
-  if (aqi <= 50) return 'Good';
-  if (aqi <= 100) return 'Satisfactory';
-  if (aqi <= 200) return 'Moderate';
-  if (aqi <= 300) return 'Poor';
-  if (aqi <= 400) return 'Very Poor';
-  return 'Severe';
+  const match = AQI_CATEGORY_THRESHOLDS.find((item) => aqi <= item.maxAqi);
+  return match ? match.category : 'Severe';
 }
 
-export interface AqiVisualMeta {
-  badgeClasses: string;
-  barColor: string;
-  healthSummary: string;
-  maskRequired: boolean;
-}
-
+/**
+ * Returns accessible color, icon, and health summary metadata for an Indian AQI category.
+ */
 export function getAqiVisualMeta(category: IndianAqiCategory): AqiVisualMeta {
-  switch (category) {
-    case 'Good':
-      return {
-        badgeClasses: 'bg-emerald-100 text-emerald-900 border-emerald-300',
-        barColor: '#10b981',
-        healthSummary: 'Minimal impact. Ideal for outdoor activities and natural ventilation.',
-        maskRequired: false,
-      };
-    case 'Satisfactory':
-      return {
-        badgeClasses: 'bg-lime-100 text-lime-900 border-lime-300',
-        barColor: '#84cc16',
-        healthSummary: 'Minor breathing discomfort possible for very sensitive individuals.',
-        maskRequired: false,
-      };
-    case 'Moderate':
-      return {
-        badgeClasses: 'bg-amber-100 text-amber-900 border-amber-300',
-        barColor: '#f59e0b',
-        healthSummary: 'Breathing discomfort for people with asthma, heart disease, children & seniors.',
-        maskRequired: false,
-      };
-    case 'Poor':
-      return {
-        badgeClasses: 'bg-orange-100 text-orange-950 border-orange-300',
-        barColor: '#f97316',
-        healthSummary: 'Breathing discomfort to most people on prolonged exposure. Limit outdoor exertion.',
-        maskRequired: true,
-      };
-    case 'Very Poor':
-      return {
-        badgeClasses: 'bg-rose-100 text-rose-950 border-rose-300',
-        barColor: '#e11d48',
-        healthSummary: 'Respiratory illness risk on prolonged exposure. N95 mask & indoor filtration advised.',
-        maskRequired: true,
-      };
-    case 'Severe':
-      return {
-        badgeClasses: 'bg-purple-100 text-purple-950 border-purple-400',
-        barColor: '#7e22ce',
-        healthSummary: 'Affects healthy people and seriously impacts vulnerable groups. Stay indoors.',
-        maskRequired: true,
-      };
-  }
+  return AQI_VISUAL_META[category];
 }
 
 /**
@@ -204,18 +235,6 @@ export function detectWinterInversion(weather: WeatherSnapshot, pm25: number): b
  * Returns India CPCB Graded Response Action Plan (GRAP) stage guidance when AQI exceeds 200.
  */
 export function getGrapStageAdvisory(indianAqi: number): string | null {
-  if (indianAqi > 450) {
-    return 'GRAP Stage IV (Severe+): Avoid all outdoor exertion; schools often shift hybrid/online and diesel commercial entry is restricted.';
-  }
-  if (indianAqi > 400) {
-    return 'GRAP Stage III (Severe): Halt outdoor sports/play; prioritize N95 masks, Metro transit, and sealed indoor HEPA filtration.';
-  }
-  if (indianAqi > 300) {
-    return 'GRAP Stage II (Very Poor): Avoid morning/evening walks for seniors & children; avoid coal/wood burning and use public transit.';
-  }
-  if (indianAqi > 200) {
-    return 'GRAP Stage I (Poor): Curb private car trips, suppress road dust with wet mopping, and protect sensitive family members.';
-  }
-  return null;
+  const matched = GRAP_STAGE_RULES.find((rule) => indianAqi > rule.minAqi);
+  return matched ? matched.advisory : null;
 }
-
